@@ -8,6 +8,7 @@ from inngest.experimental import ai
 import uuid
 import datetime
 
+# dot env
 load_dotenv()
 
 inngest_client = inngest.Inngest(
