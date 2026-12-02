@@ -11,7 +11,7 @@ import datetime
 load_dotenv()
 
 inngest_client = inngest.Inngest(
-    app_id="pdf-rag-application",
+    app_id="rag_app",
     logger=logging.getLogger("uvicorn"),
     is_production=False,
     serializer=inngest.PydanticSerializer()
@@ -19,7 +19,7 @@ inngest_client = inngest.Inngest(
 
 @inngest_client.create_function(
     fn_id="RAG: Inngest PDF",
-     trigger=inngest.TriggerEvent(
+    trigger=inngest.TriggerEvent(
         event="rag/inngest_pdf"
     ),
 )
