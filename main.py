@@ -34,7 +34,7 @@ async def rag_inngest_pdf(ctx: inngest.Context):
         return RAGChunkAndSrc(chunk=chunks, source_id=source_id)
 
     def _upsert(chunks_and_src: RAGChunkAndSrc) -> RAGUpsertResult:
-        chunks = chunks_and_src.chunks
+        chunks = chunks_and_src.chunk
         source_id = chunks_and_src.source_id
         vecs = embed_texts(chunks)
         ids = [str(uuid.uuid5(uuid.NAMESPACE_URL, f"{source_id}:{i}")) for i in range(len(chunks))]
