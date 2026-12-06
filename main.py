@@ -75,7 +75,7 @@ async def rag_query_pdf_ai(ctx: inngest.Context):
 
     adapter = GeminiAdapter(
         auth_key=api_key,
-        model=os.getenv("GEMINI_MODEL", "gemini-3.5-flash"),
+        model=os.getenv("GEMINI_MODEL"),
     )
 
     res = await ctx.step.ai.infer(
