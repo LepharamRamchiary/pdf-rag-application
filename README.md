@@ -14,7 +14,7 @@ The project is built as a Python application with FastAPI and Inngest. FastAPI e
 6. Searches Qdrant using the embedding of a user's question.
 7. Returns the most relevant text chunks and their PDF sources.
 
-This repository currently implements PDF ingestion and semantic vector search. The foundation for a query-and-answer workflow is also included in the custom Pydantic response types and Inngest query function.
+The application implements PDF ingestion, semantic vector search, and a Gemini-powered question-answer workflow.
 
 ## Features
 
@@ -24,6 +24,7 @@ This repository currently implements PDF ingestion and semantic vector search. T
 - Local vector storage with Qdrant
 - Cosine-similarity search
 - Durable, step-based ingestion with Inngest
+- Gemini-generated answers grounded in retrieved PDF chunks
 - FastAPI application setup
 - Deterministic point IDs so re-ingesting a PDF updates existing vectors
 
@@ -39,6 +40,7 @@ flowchart LR
     QuestionEmbed --> Search[Cosine search in Qdrant]
     Store --> Search
     Search --> Context[Relevant text chunks and sources]
+    Context --> Answer[Generate answer with Gemini]
 ```
 
 The ingestion workflow has two durable steps:
@@ -104,7 +106,7 @@ Create a `.env` file in the project root:
 GOOGLE_API_KEY=your_google_api_key
 ```
 
-Never commit `.env` or share your API key.
+Never commit `.env` or share your API key. If a key is exposed, revoke it and create a replacement.
 
 ## Run Qdrant
 
@@ -197,12 +199,29 @@ print(results["sources"])
 
 `contexts` contains the matching text chunks. `sources` contains the PDF names or source IDs associated with those chunks.
 
+## Ask a Question
+
+From the Inngest development UI, send an event named `rag/query_pdf_ai` with a question. `top_k` is optional and defaults to `5`.
+
+```json
+{
+  "name": "rag/query_pdf_ai",
+  "data": {
+    "question": "What does this document explain?",
+    "top_k": 5
+  }
+}
+```
+
+The function embeds the question, retrieves matching chunks from Qdrant, and asks Gemini to answer using that context.
+
 ## Configuration
 
 | Setting | Location | Default |
 | --- | --- | --- |
 | Google API key | `.env` as `GOOGLE_API_KEY` | Required |
 | Embedding model | `data_loader.py` | `gemini-embedding-001` |
+| Answer model | `.env` as `GEMINI_MODEL` | `gemini-3.5-flash-lite` |
 | Embedding dimension | `data_loader.py` / `vector_db.py` | `3072` |
 | Chunk size | `data_loader.py` | `1000` characters |
 | Chunk overlap | `data_loader.py` | `200` characters |
@@ -231,9 +250,7 @@ uv remove package-name
 
 - The application is configured around PDF files located on the local filesystem.
 - It does not yet expose a complete web chat interface.
-- It does not yet generate a natural-language answer from retrieved chunks.
 - PDF images and scanned pages may require OCR before text extraction.
-- The query workflow is present but is not currently registered with `inngest.fast_api.serve`.
 - Qdrant must be running before PDF ingestion or search begins.
 
 ## Troubleshooting
