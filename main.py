@@ -4,12 +4,11 @@ from fastapi import FastAPI
 from dotenv import load_dotenv
 import inngest
 import inngest.fast_api
-from inngest.experimental import ai
+from inngest.experimental.ai.gemini import Adapter as GeminiAdapter
 import uuid
-import datetime
 from data_loader import load_and_chunk_pdf, embed_texts
 from vector_db import QdrantStorage
-from custom_types import RAGChunkAndSrc, RAGUpsertResult, RAGSearchResult, RAGQueryResult
+from custom_types import RAGChunkAndSrc, RAGUpsertResult, RAGSearchResult
 
 
 load_dotenv()
@@ -70,25 +69,57 @@ async def rag_query_pdf_ai(ctx: inngest.Context):
         "Answer concisely using the context above."
     )
 
-    adapter = ai.openai.Adapter(
-        auth_key=os.getenv("GEMINI_API_KEY"),
-        model=os.getenv("GEMINI_MODEL", "gemini-1.5"),
+    api_key = (os.getenv("GOOGLE_API_KEY") or os.getenv("GEMINI_API_KEY") or "").strip()
+    if not api_key:
+        raise RuntimeError("Set GOOGLE_API_KEY (or GEMINI_API_KEY) to use Gemini.")
+
+    adapter = GeminiAdapter(
+        auth_key=api_key,
+        model=os.getenv("GEMINI_MODEL", "gemini-3.5-flash"),
     )
 
     res = await ctx.step.ai.infer(
         "llm-answer",
         adapter=adapter,
         body={
-            "max_tokens": 1024,
-            "temperature": 0.2,
-            "message": [
-                {"role": "system", "content": "You answer questions using only the provided context."},
-                {"role": "user", "content": user_context},
-            ],
+            "systemInstruction": {
+                "parts": [
+                    {"text": "You answer questions using only the provided context."}
+                ]
+            },
+            "contents": [{"role": "user", "parts": [{"text": user_context}]}],
+            "generationConfig": {
+                "maxOutputTokens": 1024,
+                "temperature": 0.2,
+            },
         }
     )
 
-    ans = res["choices"][0]["message"]["content"].strip()
+    candidates = res.get("candidates")
+    if not isinstance(candidates, list) or not candidates:
+        raise RuntimeError("Gemini returned no answer candidates.")
+
+    candidate = candidates[0]
+    if not isinstance(candidate, dict):
+        raise RuntimeError("Gemini returned an invalid answer candidate.")
+
+    content = candidate.get("content")
+    if not isinstance(content, dict):
+        raise RuntimeError("Gemini returned a candidate without content.")
+
+    parts = content.get("parts")
+    if not isinstance(parts, list):
+        raise RuntimeError("Gemini returned content without text parts.")
+
+    answer_parts = [
+        part["text"]
+        for part in parts
+        if isinstance(part, dict) and isinstance(part.get("text"), str)
+    ]
+    ans = "\n".join(answer_parts).strip()
+    if not ans:
+        raise RuntimeError("Gemini returned no text in its answer.")
+
     return {"answer": ans, "sources": found.sources, "num_contexts": len(found.contexts)}
 
 app = FastAPI()
