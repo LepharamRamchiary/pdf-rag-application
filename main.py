@@ -25,6 +25,7 @@ inngest_client = inngest.Inngest(
     trigger=inngest.TriggerEvent(event="rag/inngest_pdf"),
 )
 
+# rag_inngest_pdf is an async function that handles the ingestion of a PDF file into a RAG system. It defines two inner functions: _load and _upsert. The _load function loads and chunks the PDF file, while the _upsert function embeds the text chunks and upserts them into a vector database. The main function orchestrates these steps and returns the result of the ingestion process.
 async def rag_inngest_pdf(ctx: inngest.Context):
     def _load(ctx: inngest.Context) -> RAGChunkAndSrc:
         pdf_path = ctx.event.data["pdf_path"]
@@ -49,6 +50,8 @@ async def rag_inngest_pdf(ctx: inngest.Context):
     fn_id="RAG: Query PDF",
     trigger=inngest.TriggerEvent(event="rag/query_pdf_ai"),
 )
+
+# rag_query_pdf_ai is an async function that handles querying a RAG system using a question. It defines an inner function _search that searches for relevant contexts in a vector database based on the question. The main function orchestrates the search and uses the Gemini AI model to generate an answer based on the retrieved contexts. It returns the answer along with the sources and number of contexts used.
 async def rag_query_pdf_ai(ctx: inngest.Context):
     def _search(question: str, top_k: int = 5) -> RAGSearchResult:
         query_vec = embed_texts([question])[0]
