@@ -1,11 +1,14 @@
 import logging
 import os
+import time
+import uuid
+
 from fastapi import FastAPI
 from dotenv import load_dotenv
+from google import genai
+from google.genai.errors import ServerError
 import inngest
 import inngest.fast_api
-from inngest.experimental.ai.gemini import Adapter as GeminiAdapter
-import uuid
 from data_loader import load_and_chunk_pdf, embed_texts
 from vector_db import QdrantStorage
 from custom_types import RAGChunkAndSrc, RAGUpsertResult, RAGSearchResult
@@ -76,52 +79,36 @@ async def rag_query_pdf_ai(ctx: inngest.Context):
     if not api_key:
         raise RuntimeError("Set GOOGLE_API_KEY (or GEMINI_API_KEY) to use Gemini.")
 
-    adapter = GeminiAdapter(
-        auth_key=api_key,
-        model=os.getenv("GEMINI_MODEL"),
-    )
+    model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash").strip()
 
-    res = await ctx.step.ai.infer(
-        "llm-answer",
-        adapter=adapter,
-        body={
-            "systemInstruction": {
-                "parts": [
-                    {"text": "You answer questions using only the provided context."}
-                ]
-            },
-            "contents": [{"role": "user", "parts": [{"text": user_context}]}],
-            "generationConfig": {
-                "maxOutputTokens": 1024,
-                "temperature": 0.2,
-            },
-        }
-    )
+    client = genai.Client(api_key=api_key)
 
-    candidates = res.get("candidates")
-    if not isinstance(candidates, list) or not candidates:
-        raise RuntimeError("Gemini returned no answer candidates.")
+    def _generate_answer() -> str:
+        for attempt in range(3):
+            try:
+                response = client.models.generate_content(
+                    model=model,
+                    contents=user_context,
+                    config={
+                        "system_instruction": "You answer questions using only the provided context.",
+                        "max_output_tokens": 1024,
+                        "temperature": 0.2,
+                    },
+                )
+            except ServerError as exc:
+                if exc.code != 503 or attempt == 2:
+                    raise
+                time.sleep(2 ** attempt)
+                continue
 
-    candidate = candidates[0]
-    if not isinstance(candidate, dict):
-        raise RuntimeError("Gemini returned an invalid answer candidate.")
+            answer = (response.text or "").strip()
+            if not answer:
+                raise RuntimeError("Gemini returned no text in its answer.")
+            return answer
 
-    content = candidate.get("content")
-    if not isinstance(content, dict):
-        raise RuntimeError("Gemini returned a candidate without content.")
+        raise RuntimeError("Gemini remained unavailable after 3 attempts.")
 
-    parts = content.get("parts")
-    if not isinstance(parts, list):
-        raise RuntimeError("Gemini returned content without text parts.")
-
-    answer_parts = [
-        part["text"]
-        for part in parts
-        if isinstance(part, dict) and isinstance(part.get("text"), str)
-    ]
-    ans = "\n".join(answer_parts).strip()
-    if not ans:
-        raise RuntimeError("Gemini returned no text in its answer.")
+    ans = await ctx.step.run("llm-answer", _generate_answer, output_type=str)
 
     return {"answer": ans, "sources": found.sources, "num_contexts": len(found.contexts)}
 
