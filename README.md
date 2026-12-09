@@ -1,95 +1,74 @@
 # PDF RAG Application
 
-A local Retrieval-Augmented Generation (RAG) application that reads PDF documents, creates searchable vector embeddings, stores them in Qdrant, and answers questions with Google's Gemini models.
+Ask questions about your PDF documents using a local Retrieval-Augmented Generation (RAG) app.
 
-The project combines **FastAPI**, **Inngest**, **LlamaIndex**, **Qdrant**, **Google Gen AI**, and **Streamlit**:
+The app extracts text from PDFs, splits it into chunks, stores Gemini embeddings in Qdrant, and sends relevant chunks to Gemini when answering a question. A Streamlit page provides the user interface, while Inngest runs the longer ingestion and answer workflows.
 
-- **FastAPI** exposes the Inngest application endpoint.
-- **Inngest** runs PDF ingestion and question-answering as durable workflows.
-- **LlamaIndex** reads PDFs and splits text into overlapping chunks.
-- **Gemini Embedding** converts text and questions into 3072-dimensional vectors.
-- **Qdrant** stores vectors and performs cosine-similarity search.
-- **Gemini** generates answers using only the retrieved PDF context.
-- **Streamlit** provides a simple upload and question interface.
+## What it does
 
-## Features
+- Upload a PDF in Streamlit.
+- Extract and split its text into overlapping chunks.
+- Generate vector embeddings with Google's `gemini-embedding-001`.
+- Store the chunks and their source names in a local Qdrant collection.
+- Search for relevant chunks when a user asks a question.
+- Ask Gemini to answer using the retrieved text and show the source documents.
+- Track workflow steps and errors in the Inngest development UI.
 
-- Upload and ingest PDF files
-- Extract PDF text with LlamaIndex
-- Split text into overlapping chunks
-- Generate `gemini-embedding-001` embeddings
-- Store vectors and source text in a local Qdrant collection
-- Search relevant PDF chunks with cosine similarity
-- Generate contextual answers with Gemini
-- Retry Inngest workflow steps and track runs in the development UI
-- Re-ingest documents using deterministic chunk IDs
-
-## Architecture
+## How the parts fit together
 
 ```mermaid
 flowchart TD
-    PDF[PDF upload] --> Save[Save in uploads folder]
-    Save --> Chunk[Extract text and split into chunks]
-    Chunk --> Embed[Create Gemini embeddings]
-    Embed --> Qdrant[(Local Qdrant collection)]
-    Question[User question] --> QEmbed[Embed question]
-    QEmbed --> Search[Cosine search]
+    PDF[PDF upload] --> Streamlit[Streamlit]
+    Streamlit --> Inngest[Inngest event]
+    Inngest --> Extract[Extract and chunk text]
+    Extract --> Embed[Generate embeddings]
+    Embed --> Qdrant[(Qdrant)]
+    Question[Question in Streamlit] --> Inngest
+    Inngest --> Search[Embed question and search]
     Qdrant --> Search
     Search --> Context[Relevant text chunks]
-    Context --> Gemini[Gemini answer generation]
+    Context --> Gemini[Generate answer with Gemini]
+    Gemini --> Streamlit
 ```
 
-## Project Structure
+## Project files
 
 ```text
 PDF RAG Appliaction/
 ├── main.py                       # FastAPI app and Inngest workflows
-├── streamlit_app.py              # PDF upload and question-answer interface
-├── data_loader.py                # PDF loading, chunking, and embeddings
-├── vector_db.py                  # Qdrant collection and search operations
-├── custom_types.py               # Pydantic workflow models
-├── pyproject.toml                # Dependencies and project metadata
-├── uv.lock                       # Locked Python dependencies
+├── streamlit_app.py              # PDF upload and question-answer UI
+├── data_loader.py                # PDF extraction, chunking, and embeddings
+├── vector_db.py                  # Qdrant setup, upserts, and search
+├── custom_types.py               # Pydantic workflow data models
+├── pyproject.toml                # Project metadata and dependencies
+├── uv.lock                       # Locked dependency versions
 ├── uploads/                      # PDFs uploaded through Streamlit
-├── qdrant_storage/               # Persisted local Qdrant data
+├── qdrant_storage/               # Local Qdrant database files
 └── src/pdf_rag_appliaction/
     └── __init__.py               # Python package entry point
 ```
 
-## Technology Stack
+`uploads/`, `qdrant_storage/`, `.env`, and the virtual environment are local files and should not be committed.
 
-| Technology | Purpose |
-| --- | --- |
-| Python 3.12 | Application runtime |
-| FastAPI | HTTP application |
-| Uvicorn | ASGI server |
-| Streamlit | Browser interface |
-| Inngest | Durable workflow orchestration and retries |
-| LlamaIndex | PDF loading and text splitting |
-| Google Gen AI SDK | Gemini embeddings and answer generation |
-| Qdrant | Vector storage and semantic search |
-| Pydantic | Typed workflow results |
-| uv | Virtual environment and dependency management |
+## Requirements
 
-## Prerequisites
-
-- Windows with PowerShell
+- Windows and PowerShell (commands below use PowerShell syntax)
 - Python 3.12
 - [uv](https://docs.astral.sh/uv/getting-started/installation/)
 - [Docker Desktop](https://www.docker.com/products/docker-desktop/)
-- [Node.js and npm](https://nodejs.org/) for the Inngest CLI
-- A Google AI Studio API key
+- [Node.js and npm](https://nodejs.org/) for the Inngest development CLI
+- A Google AI Studio API key with access to the Gemini models used by the app
 
-## Installation
+## Setup
 
-Clone the project and open the project directory:
+Clone the repository and move into its directory:
 
 ```powershell
 git clone https://github.com/LepharamRamchiary/pdf-rag-application.git
 cd pdf-rag-application
 ```
 
-Install the locked dependencies:
+Install the project's locked dependencies:
 
 ```powershell
 uv sync
@@ -103,13 +82,17 @@ GEMINI_MODEL=gemini-3.5-flash
 INNGEST_API_BASE=http://127.0.0.1:8288/v1
 ```
 
-`GEMINI_API_KEY` is required. `GEMINI_MODEL` is optional and defaults to `gemini-3.5-flash`. `INNGEST_API_BASE` is used by Streamlit and has the local Inngest API URL shown above as its default.
+`GEMINI_API_KEY` is required. `GEMINI_MODEL` and `INNGEST_API_BASE` are optional; the values above are the defaults. Restart the app after changing `.env`.
 
-Never commit `.env` or publish an API key.
+Do not commit `.env` or share your API key. If a key is exposed, revoke it and create a replacement.
 
-## Start Qdrant
+## Start the services
 
-Run Qdrant in Docker:
+The application needs Qdrant, the FastAPI/Inngest endpoint, the Inngest development server, and Streamlit. Keep each service running in its own terminal.
+
+### 1. Start Qdrant
+
+Start a local Qdrant container and persist its data in `qdrant_storage/`:
 
 ```powershell
 docker run --name pdf-rag-qdrant `
@@ -119,22 +102,15 @@ docker run --name pdf-rag-qdrant `
   qdrant/qdrant
 ```
 
-Useful Qdrant addresses:
-
-- REST API: `http://localhost:6333`
-- Dashboard: `http://localhost:6333/dashboard`
-
-Start the container again later:
+If you already created the container, start it instead:
 
 ```powershell
 docker start pdf-rag-qdrant
 ```
 
-## Run the Application
+Qdrant's REST API is at `http://localhost:6333`; its dashboard is at `http://localhost:6333/dashboard`.
 
-Open three terminals in the project directory.
-
-### Terminal 1: FastAPI and Inngest endpoint
+### 2. Start FastAPI and register the Inngest functions
 
 ```powershell
 uv run uvicorn main:app --reload
@@ -144,157 +120,151 @@ uv run uvicorn main:app --reload
 - Swagger UI: `http://localhost:8000/docs`
 - Inngest endpoint: `http://localhost:8000/api/inngest`
 
-### Terminal 2: Inngest development server
+### 3. Start the Inngest development server
 
 ```powershell
 npx inngest-cli@latest dev -u http://localhost:8000/api/inngest
 ```
 
-Open the Inngest UI: `http://localhost:8288`
+Open the Inngest development UI at `http://localhost:8288`. Keep this server running because Streamlit uses its local API to retrieve workflow results.
 
-### Terminal 3: Streamlit interface
+### 4. Start Streamlit
 
 ```powershell
 uv run streamlit run streamlit_app.py
 ```
 
-Open the Streamlit app: `http://localhost:8501`
+Open the app at `http://localhost:8501`.
 
-## Using the Streamlit Interface
+## Use the app
 
-1. Upload a PDF using **Choose a PDF**.
-2. Wait until Streamlit confirms that ingestion was triggered.
-3. Enter a question in the question box.
-4. Select how many text chunks the search should retrieve.
-5. Select **Ask**.
+1. In Streamlit, choose a PDF to upload.
+2. The app saves the file under `uploads/` and triggers an ingestion event.
+3. Open the Inngest UI and wait for the **RAG: Inngest PDF** run to complete. The upload confirmation only means the event was sent; ingestion runs asynchronously.
+4. Enter a question in Streamlit, choose how many chunks to retrieve, and select **Ask**.
+5. The app displays Gemini's answer and the source names returned by Qdrant.
 
-The Streamlit app saves uploads to `uploads/` and sends Inngest events to:
+Questions asked before ingestion finishes may not find that PDF's content.
 
-- `rag/inngest_pdf` for PDF ingestion
-- `rag/query_pdf_ai` for question answering
+## Workflow events
 
-You can also monitor both workflow runs in the Inngest development UI.
+Streamlit sends these events automatically:
 
-## Inngest Workflow Details
+- `rag/inngest_pdf` to ingest a PDF.
+- `rag/query_pdf_ai` to search documents and generate an answer.
 
-### PDF ingestion
+You can also send events from the Inngest development UI. Include a `user_id` in every event: the Inngest throttle and rate-limit rules use `event.data.user_id` as their key.
 
-Event: `rag/inngest_pdf`
+### Ingest a PDF manually
 
-```json
-{
-  "name": "rag/inngest_pdf",
-  "data": {
-    "pdf_path": "D:\\Projects\\PDF RAG Appliaction\\uploads\\example.pdf",
-    "source_id": "example.pdf"
-  }
-}
-```
-
-The ingestion function performs two durable steps:
-
-1. `load-and-chunk` reads the PDF and creates overlapping text chunks.
-2. `embed-and-upsert` creates embeddings and writes them to the `docs` Qdrant collection.
-
-Chunk point IDs are generated from `source_id` and chunk index. Uploading and ingesting the same filename again therefore replaces existing chunks instead of duplicating them.
-
-### Question answering
-
-Event: `rag/query_pdf_ai`
+Send an event named `rag/inngest_pdf` with the following data. Replace the path with the absolute path to your PDF:
 
 ```json
 {
-  "name": "rag/query_pdf_ai",
-  "data": {
-    "question": "What are the main skills listed in this document?",
-    "top_k": 5
-  }
+  "pdf_path": "D:\\Projects\\PDF RAG Appliaction\\uploads\\example.pdf",
+  "source_id": "example.pdf",
+  "user_id": "local-user"
 }
 ```
 
-The query function performs:
+`source_id` is optional in the workflow; if omitted, the PDF path is used as the source identifier.
 
-1. `embed-and-search` to embed the question and retrieve matching chunks.
-2. `llm-answer` to generate a concise answer from the retrieved context.
+The workflow has two steps:
 
-The result contains the answer, matching source names, and the number of contexts used.
+1. `load-and-chunk` extracts PDF text and splits it into chunks.
+2. `embed-and-upsert` generates embeddings and writes the chunks to Qdrant.
+
+The Qdrant collection is named `docs`. Chunk IDs are deterministic based on the source ID and chunk index, so re-ingesting the same source updates its existing chunks.
+
+### Ask a question manually
+
+Send an event named `rag/query_pdf_ai`:
+
+```json
+{
+  "question": "What are the main skills listed in this document?",
+  "top_k": 5,
+  "user_id": "local-user"
+}
+```
+
+`top_k` is optional and defaults to `5`. The workflow embeds the question, searches Qdrant, and asks Gemini to answer using the retrieved context. Its output includes:
+
+- `answer`: the generated answer
+- `sources`: source identifiers for matching chunks
+- `num_contexts`: number of chunks used for the answer
+
+## Rate limits and retries
+
+The current Inngest settings in `main.py` are keyed by `event.data.user_id`:
+
+| Workflow | Throttle | Rate limit |
+| --- | --- | --- |
+| PDF ingestion | 1 per 20 minutes, burst 2 | 200 per 4 hours |
+| Question answering | 1 per 20 minutes, burst 2 | 20 per 10 minutes |
+
+Streamlit creates a random ID for its browser session and sends it with both event types. This is a session identifier, not an authenticated user account. Manually triggered events need to provide their own `user_id`; if you deploy this app for multiple real users, use an authenticated identity for rate-limit keys.
+
+Gemini answer generation retries rate-limit (`429`) and server-overload (`503`) errors up to five attempts, with increasing delays. Other Gemini errors are surfaced without retrying.
 
 ## Configuration
 
-| Setting | File or environment variable | Default |
+| Setting | Location | Current default |
 | --- | --- | --- |
 | Gemini API key | `.env` → `GEMINI_API_KEY` | Required |
 | Gemini answer model | `.env` → `GEMINI_MODEL` | `gemini-3.5-flash` |
-| Embedding model | `data_loader.py` → `EMBED_MODEL` | `gemini-embedding-001` |
-| Embedding dimension | `data_loader.py` / `vector_db.py` | `3072` |
-| Chunk size | `data_loader.py` → `SentenceSplitter` | `1000` characters |
-| Chunk overlap | `data_loader.py` → `SentenceSplitter` | `200` characters |
+| Embedding model | `data_loader.py` | `gemini-embedding-001` |
+| Embedding dimensions | `data_loader.py` and `vector_db.py` | `3072` |
+| Chunk size | `data_loader.py` | `1000` characters |
+| Chunk overlap | `data_loader.py` | `200` characters |
 | Qdrant URL | `vector_db.py` | `http://localhost:6333` |
 | Qdrant collection | `vector_db.py` | `docs` |
-| Default search count | `main.py` / Streamlit | `5` |
-| Inngest API for Streamlit | `.env` → `INNGEST_API_BASE` | `http://127.0.0.1:8288/v1` |
+| Default number of search results | `main.py` and Streamlit | `5` |
+| Inngest development API URL | `.env` → `INNGEST_API_BASE` | `http://127.0.0.1:8288/v1` |
 
-## Development Commands
+If you change the embedding dimension, update it in both `data_loader.py` and `vector_db.py` and use a Qdrant collection with the matching vector size.
 
-Activate the virtual environment:
+## Development
 
-```powershell
-uv run python --version
-```
-
-Run FastAPI:
+Run either app with `uv run` from the project directory:
 
 ```powershell
 uv run uvicorn main:app --reload
-```
-
-Run Streamlit:
-
-```powershell
 uv run streamlit run streamlit_app.py
 ```
 
-Add a dependency:
+Manage dependencies with uv:
 
 ```powershell
 uv add package-name
-```
-
-Remove a dependency:
-
-```powershell
 uv remove package-name
 ```
 
-## Current Limitations
-
-- PDF text extraction works best for text-based PDFs.
-- Scanned PDFs require OCR before text extraction.
-- PDF files and Qdrant storage are local to the machine running the project.
-- The Streamlit interface depends on a running Inngest development server.
-- The answer is limited to text retrieved from the ingested PDF chunks.
-
 ## Troubleshooting
 
-### Gemini authentication error
+### Streamlit says it could not retrieve an answer
 
-Make sure `.env` contains a valid key:
+1. Check that FastAPI and the Inngest development server are running.
+2. Open `http://localhost:8288` and inspect the query run and its failed step.
+3. Confirm that the event includes a `user_id` and that the rate limit has not been reached.
+4. Confirm Qdrant is running and that the PDF ingestion run completed.
+5. Check that `.env` contains a valid `GEMINI_API_KEY`.
 
-```dotenv
-GEMINI_API_KEY=your_google_api_key
-```
+The Streamlit page waits up to 120 seconds for a query run. If it times out, check the Inngest UI: Gemini generation or another workflow step may still be running or may have failed.
 
-Restart FastAPI and Streamlit after changing `.env`.
+### Gemini API or authentication error
+
+Check the `GEMINI_API_KEY` in `.env`, confirm it is valid, and restart FastAPI and Streamlit after editing the file.
 
 ### Qdrant connection error
 
-Check that Docker is running:
+Check the container:
 
 ```powershell
 docker ps
 ```
 
-Start Qdrant:
+If it exists but is stopped, start it:
 
 ```powershell
 docker start pdf-rag-qdrant
@@ -302,24 +272,19 @@ docker start pdf-rag-qdrant
 
 ### Inngest cannot find the application
 
-Confirm that all required services are running:
+Make sure FastAPI is running at `http://localhost:8000` and start the Inngest development server with:
 
-- FastAPI at `http://localhost:8000`
-- Inngest endpoint at `http://localhost:8000/api/inngest`
-- Inngest UI at `http://localhost:8288`
-- Streamlit at `http://localhost:8501`
-
-### Streamlit ingestion or query does not finish
-
-1. Open `http://localhost:8288`.
-2. Confirm that the event and function appear in the run history.
-3. Check the failed run for the exact step error.
-4. Confirm that Qdrant is running and `GEMINI_API_KEY` is valid.
-
-### PDF is not found
-
-Use an absolute Windows path when sending an ingestion event manually:
-
-```text
-D:\Projects\PDF RAG Appliaction\uploads\example.pdf
+```powershell
+npx inngest-cli@latest dev -u http://localhost:8000/api/inngest
 ```
+
+### The answer does not use a newly uploaded PDF
+
+PDF ingestion is asynchronous. Wait for the ingestion run to complete in the Inngest UI before asking a question about that document. Scanned PDFs may also need OCR; the current loader extracts existing PDF text and does not perform OCR.
+
+## Limitations
+
+- The app stores uploaded PDFs and Qdrant data on the local machine.
+- The PDF loader extracts text; scanned pages may need OCR.
+- The Streamlit query interface currently uses the local Inngest development API.
+- Answers are based on the chunks retrieved from the ingested PDFs and may not cover information that was not extracted or retrieved.
