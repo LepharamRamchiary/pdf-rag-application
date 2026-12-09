@@ -38,12 +38,12 @@ gemini_client = genai.Client(api_key=API_KEY) if API_KEY else None
     trigger=inngest.TriggerEvent(event="rag/inngest_pdf"),
     throttle=inngest.Throttle(
         limit=1,
-        period=datetime.timedelta(seconds=5),
+        period=datetime.timedelta(min=20),
         burst=2,
         key="event.data.user_id",
     ),
     rate_limit=inngest.RateLimit(
-        limit=1,
+        limit=200,
         period=datetime.timedelta(hours=4),
         key="event.data.user_id",
     ),
@@ -79,7 +79,7 @@ async def rag_inngest_pdf(ctx: inngest.Context):
     trigger=inngest.TriggerEvent(event="rag/query_pdf_ai"),
     throttle=inngest.Throttle(
         limit=1,
-        period=datetime.timedelta(seconds=5),
+        period=datetime.timedelta(min=20),
         burst=2,
         key="event.data.user_id",
     ),

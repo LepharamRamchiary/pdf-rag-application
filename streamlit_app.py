@@ -1,6 +1,7 @@
 import asyncio
 from pathlib import Path
 import time
+import uuid
 
 import streamlit as st
 import inngest
@@ -11,6 +12,7 @@ import requests
 load_dotenv()
 
 st.set_page_config(page_title="RAG Ingest PDF", page_icon="📄", layout="centered")
+user_id = st.session_state.setdefault("rag_user_id", str(uuid.uuid4()))
 
 
 @st.cache_resource
@@ -35,6 +37,7 @@ async def send_rag_ingest_event(pdf_path: Path) -> None:
             data={
                 "pdf_path": str(pdf_path.resolve()),
                 "source_id": pdf_path.name,
+                "user_id": user_id,
             },
         )
     )
@@ -65,6 +68,7 @@ async def send_rag_query_event(question: str, top_k: int) -> None:
             data={
                 "question": question,
                 "top_k": top_k,
+                "user_id": user_id,
             },
         )
     )
