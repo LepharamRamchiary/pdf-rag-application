@@ -2,6 +2,7 @@ import asyncio
 import logging
 import os
 import uuid
+from datetime import timedelta
 
 from fastapi import FastAPI
 from dotenv import load_dotenv
@@ -10,7 +11,6 @@ from google.genai import types
 from google.genai.errors import ServerError, ClientError
 import inngest
 import inngest.fast_api
-from qdrant_client.models import datetime
 
 from data_loader import load_and_chunk_pdf, embed_texts
 from vector_db import QdrantStorage
@@ -38,13 +38,13 @@ gemini_client = genai.Client(api_key=API_KEY) if API_KEY else None
     trigger=inngest.TriggerEvent(event="rag/inngest_pdf"),
     throttle=inngest.Throttle(
         limit=1,
-        period=datetime.timedelta(min=20),
+        period=timedelta(minutes=20),
         burst=2,
         key="event.data.user_id",
     ),
     rate_limit=inngest.RateLimit(
         limit=200,
-        period=datetime.timedelta(hours=4),
+        period=timedelta(hours=4),
         key="event.data.user_id",
     ),
 )
@@ -79,13 +79,13 @@ async def rag_inngest_pdf(ctx: inngest.Context):
     trigger=inngest.TriggerEvent(event="rag/query_pdf_ai"),
     throttle=inngest.Throttle(
         limit=1,
-        period=datetime.timedelta(min=20),
+        period=timedelta(minutes=20),
         burst=2,
         key="event.data.user_id",
     ),
     rate_limit=inngest.RateLimit(
-        limit=1,
-        period=datetime.timedelta(min=2),
+        limit=20,
+        period=timedelta(minutes=10),
         key="event.data.user_id",
     ),
 )

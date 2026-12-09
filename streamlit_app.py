@@ -1,4 +1,6 @@
 import asyncio
+import json
+import os
 from pathlib import Path
 import time
 import uuid
@@ -6,7 +8,6 @@ import uuid
 import streamlit as st
 import inngest
 from dotenv import load_dotenv
-import os
 import requests
 
 load_dotenv()
@@ -60,9 +61,9 @@ st.divider()
 st.title("Ask a question about your PDFs")
 
 
-async def send_rag_query_event(question: str, top_k: int) -> None:
+async def send_rag_query_event(question: str, top_k: int) -> str:
     client = get_inngest_client()
-    result = await client.send(
+    event_ids = await client.send(
         inngest.Event(
             name="rag/query_pdf_ai",
             data={
@@ -73,7 +74,9 @@ async def send_rag_query_event(question: str, top_k: int) -> None:
         )
     )
 
-    return result[0]
+    if not event_ids:
+        raise RuntimeError("Inngest did not return an event ID for the question.")
+    return event_ids[0]
 
 
 def _inngest_api_base() -> str:
@@ -83,26 +86,71 @@ def _inngest_api_base() -> str:
 
 def fetch_runs(event_id: str) -> list[dict]:
     url = f"{_inngest_api_base()}/events/{event_id}/runs"
-    resp = requests.get(url)
+    resp = requests.get(url, timeout=(5, 15))
     resp.raise_for_status()
     data = resp.json()
-    return data.get("data", [])
+    runs = data.get("data") if isinstance(data, dict) else None
+    if not isinstance(runs, list):
+        raise RuntimeError("Unexpected response from the Inngest runs API.")
+    return runs
+
+
+def _read_run_output(output: object) -> dict:
+    while True:
+        if isinstance(output, str):
+            try:
+                output = json.loads(output)
+            except json.JSONDecodeError as exc:
+                raise RuntimeError("Inngest returned an unreadable run output.") from exc
+
+        if not isinstance(output, dict):
+            raise RuntimeError("Inngest completed the run without a structured answer.")
+
+        if "answer" in output:
+            answer = output["answer"]
+            if not isinstance(answer, str) or not answer.strip():
+                raise RuntimeError("The completed run contained an empty answer.")
+            return output
+
+        nested_output = next(
+            (output[key] for key in ("output", "result", "data") if key in output),
+            None,
+        )
+        if nested_output is None:
+            keys = ", ".join(sorted(output.keys())) or "none"
+            raise RuntimeError(
+                f"The completed run output has no answer field (available keys: {keys})."
+            )
+        output = nested_output
 
 
 def wait_for_run_output(event_id: str, timeout_s: float = 120.0, poll_interval_s: float = 0.5) -> dict:
     start = time.time()
     last_status = None
+    completed_without_output = False
     while True:
         runs = fetch_runs(event_id)
         if runs:
             run = runs[0]
-            status = run.get("status")
+            status = str(run.get("status") or "")
+            normalized_status = status.lower()
             last_status = status or last_status
-            if status in ("Completed", "Succeeded", "Success", "Finished"):
-                return run.get("output") or {}
-            if status in ("Failed", "Cancelled"):
-                raise RuntimeError(f"Function run {status}")
+            if normalized_status in ("completed", "succeeded", "success", "finished"):
+                output = run.get("output")
+                if output is None and isinstance(run.get("data"), dict):
+                    output = run["data"]
+                if output is not None:
+                    return _read_run_output(output)
+                completed_without_output = True
+            if normalized_status in ("failed", "cancelled"):
+                details = run.get("error") or run.get("failure") or "See the Inngest run details."
+                raise RuntimeError(f"Function run {status}: {details}")
         if time.time() - start > timeout_s:
+            if completed_without_output:
+                raise RuntimeError(
+                    "Inngest marked the run complete but did not return its output. "
+                    "Check the run details in the Inngest UI."
+                )
             raise TimeoutError(f"Timed out waiting for run output (last status: {last_status})")
         time.sleep(poll_interval_s)
 
@@ -113,17 +161,17 @@ with st.form("rag_query_form"):
     submitted = st.form_submit_button("Ask")
 
     if submitted and question.strip():
-        with st.spinner("Sending event and generating answer..."):
-            # Fire-and-forget event to Inngest for observability/workflow
-            event_id = asyncio.run(send_rag_query_event(question.strip(), int(top_k)))
-            # Poll the local Inngest API for the run's output
-            output = wait_for_run_output(event_id)
-            answer = output.get("answer", "")
+        try:
+            with st.spinner("Sending event and generating answer..."):
+                event_id = asyncio.run(send_rag_query_event(question.strip(), int(top_k)))
+                output = wait_for_run_output(event_id)
+        except (requests.RequestException, RuntimeError, TimeoutError) as exc:
+            st.error(f"Could not retrieve the answer: {exc}")
+        else:
+            st.subheader("Answer")
+            st.write(output["answer"])
             sources = output.get("sources", [])
-
-        st.subheader("Answer")
-        st.write(answer or "(No answer)")
-        if sources:
-            st.caption("Sources")
-            for s in sources:
-                st.write(f"- {s}")
+            if sources:
+                st.caption("Sources")
+                for source in sources:
+                    st.write(f"- {source}")
