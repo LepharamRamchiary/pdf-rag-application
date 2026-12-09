@@ -10,6 +10,7 @@ from google.genai import types
 from google.genai.errors import ServerError, ClientError
 import inngest
 import inngest.fast_api
+from qdrant_client.models import datetime
 
 from data_loader import load_and_chunk_pdf, embed_texts
 from vector_db import QdrantStorage
@@ -35,6 +36,12 @@ gemini_client = genai.Client(api_key=API_KEY) if API_KEY else None
 @inngest_client.create_function(
     fn_id="RAG: Inngest PDF",
     trigger=inngest.TriggerEvent(event="rag/inngest_pdf"),
+    throttle=inngest.Throttle(
+        limit=1,
+        period=datetime.timedelta(seconds=5),
+        burst=2,
+        key="event.data.user_id",
+    ),
 )
 async def rag_inngest_pdf(ctx: inngest.Context):
     def _load(ctx: inngest.Context) -> RAGChunkAndSrc:
@@ -65,6 +72,12 @@ async def rag_inngest_pdf(ctx: inngest.Context):
 @inngest_client.create_function(
     fn_id="RAG: Query PDF",
     trigger=inngest.TriggerEvent(event="rag/query_pdf_ai"),
+    throttle=inngest.Throttle(
+        limit=1,
+        period=datetime.timedelta(seconds=5),
+        burst=2,
+        key="event.data.user_id",
+    ),
 )
 async def rag_query_pdf_ai(ctx: inngest.Context):
     def _search(question: str, top_k: int = 5) -> RAGSearchResult:
