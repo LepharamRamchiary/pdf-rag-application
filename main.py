@@ -42,6 +42,11 @@ gemini_client = genai.Client(api_key=API_KEY) if API_KEY else None
         burst=2,
         key="event.data.user_id",
     ),
+    rate_limit=inngest.RateLimit(
+        limit=1,
+        period=datetime.timedelta(hours=4),
+        key="event.data.user_id",
+    ),
 )
 async def rag_inngest_pdf(ctx: inngest.Context):
     def _load(ctx: inngest.Context) -> RAGChunkAndSrc:
@@ -76,6 +81,11 @@ async def rag_inngest_pdf(ctx: inngest.Context):
         limit=1,
         period=datetime.timedelta(seconds=5),
         burst=2,
+        key="event.data.user_id",
+    ),
+    rate_limit=inngest.RateLimit(
+        limit=1,
+        period=datetime.timedelta(min=2),
         key="event.data.user_id",
     ),
 )
