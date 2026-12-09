@@ -31,7 +31,7 @@ async def send_rag_ingest_event(pdf_path: Path) -> None:
     client = get_inngest_client()
     await client.send(
         inngest.Event(
-            name="rag/ingest_pdf",
+            name="rag/inngest_pdf",
             data={
                 "pdf_path": str(pdf_path.resolve()),
                 "source_id": pdf_path.name,
