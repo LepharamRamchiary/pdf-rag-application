@@ -48,6 +48,8 @@ gemini_client = genai.Client(api_key=API_KEY) if API_KEY else None
         key="event.data.user_id",
     ),
 )
+
+# Ingest PDF function
 async def rag_inngest_pdf(ctx: inngest.Context):
     def _load(ctx: inngest.Context) -> RAGChunkAndSrc:
         pdf_path = ctx.event.data["pdf_path"]
@@ -89,6 +91,8 @@ async def rag_inngest_pdf(ctx: inngest.Context):
         key="event.data.user_id",
     ),
 )
+
+# Query PDF function
 async def rag_query_pdf_ai(ctx: inngest.Context):
     def _search(question: str, top_k: int = 5) -> RAGSearchResult:
         query_vec = embed_texts([question])[0]
