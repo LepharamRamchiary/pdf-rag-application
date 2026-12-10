@@ -21,6 +21,7 @@ def get_inngest_client() -> inngest.Inngest:
     return inngest.Inngest(app_id="rag_app", is_production=False)
 
 
+# Save an uploaded PDF file to the local filesystem
 def save_uploaded_pdf(file) -> Path:
     uploads_dir = Path("uploads")
     uploads_dir.mkdir(parents=True, exist_ok=True)
@@ -30,6 +31,7 @@ def save_uploaded_pdf(file) -> Path:
     return file_path
 
 
+# Send an event to Inngest to trigger the PDF ingestion process
 async def send_rag_ingest_event(pdf_path: Path) -> None:
     client = get_inngest_client()
     await client.send(
@@ -44,6 +46,7 @@ async def send_rag_ingest_event(pdf_path: Path) -> None:
     )
 
 
+# Streamlit form for uploading and ingesting a PDF file
 st.title("Upload a PDF to Ingest")
 uploaded = st.file_uploader("Choose a PDF", type=["pdf"], accept_multiple_files=False)
 
@@ -61,6 +64,7 @@ st.divider()
 st.title("Ask a question about your PDFs")
 
 
+# Send an event to Inngest to trigger the RAG query process
 async def send_rag_query_event(question: str, top_k: int) -> str:
     client = get_inngest_client()
     event_ids = await client.send(
@@ -79,11 +83,13 @@ async def send_rag_query_event(question: str, top_k: int) -> str:
     return event_ids[0]
 
 
+# Get the base URL for the Inngest API
 def _inngest_api_base() -> str:
     # Local dev server default; configurable via env
     return os.getenv("INNGEST_API_BASE", "http://127.0.0.1:8288/v1")
 
 
+# Fetch the list of runs for a given Inngest event ID
 def fetch_runs(event_id: str) -> list[dict]:
     url = f"{_inngest_api_base()}/events/{event_id}/runs"
     resp = requests.get(url, timeout=(5, 15))
@@ -95,6 +101,7 @@ def fetch_runs(event_id: str) -> list[dict]:
     return runs
 
 
+# Read and validate the output of a completed Inngest run
 def _read_run_output(output: object) -> dict:
     while True:
         if isinstance(output, str):
@@ -124,6 +131,7 @@ def _read_run_output(output: object) -> dict:
         output = nested_output
 
 
+# Wait for the output of a completed Inngest run, polling until it is available or a timeout occurs
 def wait_for_run_output(event_id: str, timeout_s: float = 120.0, poll_interval_s: float = 0.5) -> dict:
     start = time.time()
     last_status = None
@@ -155,6 +163,7 @@ def wait_for_run_output(event_id: str, timeout_s: float = 120.0, poll_interval_s
         time.sleep(poll_interval_s)
 
 
+# Streamlit form for asking questions about ingested PDFs
 with st.form("rag_query_form"):
     question = st.text_input("Your question")
     top_k = st.number_input("How many chunks to retrieve", min_value=1, max_value=20, value=5, step=1)
